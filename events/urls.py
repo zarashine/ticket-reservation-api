@@ -1,7 +1,8 @@
 from django.urls import path
-from .views import VenueListView, EventListView
+from .views import SeatListView, VenueListView, EventListView
 
 urlpatterns = [
     path('venues/', VenueListView.as_view(), name='venue-list'),
     path('events/', EventListView.as_view(), name='event-list'),
+    path('seats/', SeatListView.as_view(), name='seat-list'),
 ]
