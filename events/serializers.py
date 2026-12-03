@@ -18,14 +18,14 @@ class EventSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Event
-        fields = ["id", "name", "date", "venue"]
+        fields = ["id", "title", "venue", "start_time"]
 
 class SeatSerializer(serializers.ModelSerializer):
     # event = EventSerializer(read_only=True)
 
     class Meta:
         model = Seat
-        fields = ["id", "seat_number", "is_reserved", "event"]
+        fields = ["id", "seat_number", "venue"]
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, validators=[validate_password])
