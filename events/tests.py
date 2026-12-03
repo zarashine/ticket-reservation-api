@@ -56,3 +56,33 @@ class ReservationAPITests(APITestCase):
         self.assertEqual(first.status_code, 201)
         self.assertEqual(second.status_code, 400)
         self.assertEqual(Reservation.objects.count(), 1)
+
+    def test_expired_pending_reservation_does_not_block_seat(self):
+        other_user = User.objects.create_user(username="sara", password="pass12345")
+        Reservation.objects.create(
+                user=other_user,
+                event=self.event,
+                seat=self.seat,
+                status=Status.PENDING,
+                expires_at=timezone.now() - timedelta(minutes=10),
+        )
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(self.url, {"event": self.event.id, "seat": self.seat.id})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Reservation.objects.count(), 2)
+
+    def test_active_pending_reservation_blocks_seat(self):
+        other_user = User.objects.create_user(username="sara", password="pass12345")
+        Reservation.objects.create(
+            user=other_user,
+            event=self.event,
+            seat=self.seat,
+            status=Status.PENDING,
+            expires_at=timezone.now() + timedelta(minutes=10),
+        )
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(self.url, {"event": self.event.id, "seat": self.seat.id})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Reservation.objects.count(), 1)
