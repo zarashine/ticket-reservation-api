@@ -1,12 +1,14 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 from rest_framework import generics
 from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from .models import Event, Reservation, Seat, Venue
-from .premission import IsAdminOrReadOnly
+from .permissions import IsAdminOrReadOnly
 from .serializers import (
     EventSerializer,
     RegisterSerializer,
@@ -14,6 +16,7 @@ from .serializers import (
     SeatSerializer,
     VenueSerializer,
 )
+from .services import is_seat_taken
 
 
 class VenueListView(generics.ListCreateAPIView):
@@ -48,7 +51,16 @@ class ReservationListCreateView(generics.ListCreateAPIView):
         return Reservation.objects.filter(user=self.request.user).order_by("-created_at", "id")
 
     def perform_create(self, serializer):
-        serializer.save(
-            user=self.request.user,
-            expires_at=timezone.now() + timedelta(minutes=10),
-        )
+        event = serializer.validated_data["event"]
+        seat = serializer.validated_data["seat"]
+
+        with transaction.atomic():
+            Seat.objects.select_for_update().get(pk=seat.pk)
+
+            if is_seat_taken(event, seat):
+                raise ValidationError("The selected seat is already reserved.")
+
+            serializer.save(
+                user=self.request.user,
+                expires_at=timezone.now() + timedelta(minutes=10),
+            )

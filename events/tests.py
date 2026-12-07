@@ -1,7 +1,11 @@
 from datetime import timedelta
+import threading
 
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test import TransactionTestCase
 from django.utils import timezone
+from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
 from .models import Event, Seat, Venue, Reservation, Status
@@ -122,3 +126,42 @@ class ListEndpointTests(APITestCase):
         response = self.client.post("/api/venues/", {"name": "Hall B", "capacity": 50})
         self.assertEqual(response.status_code, 401)
         self.assertEqual(Venue.objects.count(), 1)
+
+class ConcurrentReservationTests(TransactionTestCase):
+    def setUp(self):
+        self.venue = Venue.objects.create(name="Hall A", capacity=10)
+        self.event = Event.objects.create(
+            title="Concert",
+            venue=self.venue,
+            start_time=timezone.now() + timedelta(days=7)
+        )
+        self.seat = Seat.objects.create(venue=self.venue, seat_number="A1")
+        self.users = [
+            User.objects.create_user(username=f"user{i}", password="password123") for i in range(8)
+        ]
+
+    def test_same_seat_cannot_be_reserved_twice_concurrently(self):
+        barrier = threading.Barrier(len(self.users))
+        results = []
+
+        def reserve(user):
+            try:
+                client = APIClient()
+                client.force_authenticate(user=user)
+                barrier.wait()
+                response = client.post(
+                    "/api/reservations/",
+                    {"event": self.event.id, "seat": self.seat.id}
+                )
+                results.append(response.status_code)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=reserve, args=(user,)) for user in self.users]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(results.count(201), 1)
+        self.assertEqual(Reservation.objects.count(), 1)
